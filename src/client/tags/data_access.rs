@@ -1,5 +1,4 @@
 use sqlx::PgPool;
-use thiserror::Error;
 
 use crate::client::tags::model::TagBannedUser;
 
@@ -8,12 +7,6 @@ use super::{
     model::{TagBlacklistedUser, TagChannel},
 };
 
-#[derive(Debug, Error)]
-pub enum CreateTagError {
-    #[error("There already exists a tag with the same listener")]
-    TagWithSameListenerExists,
-}
-
 pub async fn create_tag(
     listener: String,
     response: String,
@@ -21,7 +14,7 @@ pub async fn create_tag(
     creator_id: i64,
     server_id: i64,
     pool: &PgPool,
-) -> Result<Tag, CreateTagError> {
+) -> anyhow::Result<Tag> {
     let created_tag_id = sqlx::query!(
         r#"
 		INSERT INTO tags ( listener, response, creator_name, creator_id, server_id )
@@ -35,8 +28,7 @@ pub async fn create_tag(
         server_id
     )
     .fetch_one(pool)
-    .await
-    .or(Err(CreateTagError::TagWithSameListenerExists))?
+    .await?
     .id;
 
     Ok(get_tag_by_id(created_tag_id, server_id, pool)

@@ -5,7 +5,7 @@ use serenity::{
     prelude::Context,
 };
 use sqlx::{Pool, Postgres};
-use tracing::{Instrument, info_span};
+use tracing::{Instrument, error, info_span};
 
 use crate::client::tags::{data_access::get_tag_banned_user, user_banned_response};
 
@@ -44,11 +44,10 @@ pub async fn create_tag(ctx: &Context, command: &CommandInteraction, pool: &Pool
         Ok(tag) => {
             tag_created_response(command, &tag.listener, ctx).await;
         }
-        Err(e) => match e {
-            super::data_access::CreateTagError::TagWithSameListenerExists => {
-                tag_exists_response(command, &listener, ctx).await;
-            }
-        },
+        Err(e) => {
+            error!(?e);
+            tag_exists_response(command, &listener, ctx).await;
+        }
     }
 }
 
