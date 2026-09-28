@@ -272,8 +272,9 @@ pub async fn download_file_from_link(
     max_filesize_mb: usize,
     link: &str,
 ) -> Result<(Vec<u8>, String), DownloadFileError> {
-    let filesize_filter =
-        format!("b[filesize<{max_filesize_mb}M]/b[filesize_approx<{max_filesize_mb}M]/b");
+    let filesize_filter = format!(
+        "b[filesize<{max_filesize_mb}M]/b[filesize_approx<{max_filesize_mb}M]/b/bv[height<=720]+ba/bv[height<=1080]+ba/worst"
+    );
     let args = [
         "-f",
         filesize_filter.as_str(),
@@ -355,7 +356,10 @@ pub async fn download_file_from_link(
     }
 
     let bytes = output.stdout;
-    let extension = file_format.extension().to_string();
+    let mut extension = file_format.extension().to_string();
+    if extension.eq_ignore_ascii_case("ebml") {
+        extension = "webm".to_string();
+    }
 
     Ok((bytes, extension))
 }
