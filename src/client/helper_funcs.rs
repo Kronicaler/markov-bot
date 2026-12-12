@@ -4,6 +4,7 @@ use std::{
     time::Duration,
 };
 
+use anyhow::bail;
 use chrono::{Datelike, TimeZone, Utc};
 use file_format::{FileFormat, Kind};
 use serenity::{
@@ -386,12 +387,43 @@ pub async fn convert_mpegts_to_mp4(bytes: Vec<u8>) -> Output {
         .unwrap();
 
     let mut stdin = ffmpeg.stdin.take().unwrap();
-    tokio::spawn(async move {
-        stdin.write_all(&bytes).await.unwrap();
-    });
+    stdin.write_all(&bytes).await.unwrap();
 
     timeout(Duration::from_secs(60), ffmpeg.wait_with_output())
         .await
         .unwrap()
         .unwrap()
+}
+
+pub async fn convert_video_to_webp(bytes: Vec<u8>) -> Result<Vec<u8>, anyhow::Error> {
+    let mut child = tokio::process::Command::new("ffmpeg")
+        .args([
+            "-i",
+            "-",
+            "-vf",
+            "fps=30,scale=640:-1",
+            "-loop",
+            "0",
+            "-f",
+            "webp",
+            "-",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()?;
+
+    let mut stdin = child.stdin.take().unwrap();
+
+    stdin.write_all(&bytes).await?;
+    drop(stdin);
+
+    let output = timeout(Duration::from_secs(60), child.wait_with_output()).await??;
+
+    if !output.status.success() {
+        bail!(format!("FFmpeg failed: {}", String::from_utf8_lossy(&output.stderr)));
+    }
+
+    Ok(output.stdout)
 }

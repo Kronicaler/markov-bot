@@ -11,10 +11,17 @@ use super::{
 };
 use crate::{
     client::{
-        download::{download_command, download_from_message_command}, memes::{
+        download::{download_command, download_from_message_command},
+        helper_funcs::{
+            convert_video_to_webp, download_file_from_link, download_file_from_message,
+            get_seconds_in_month,
+        },
+        memes::{
             commands::create_memes_commands, meme_categories_command, meme_upload_command,
             post_meme_command, upload_meme_command,
-        }, tags::ban_user_from_editing_tags, voice::{
+        },
+        tags::ban_user_from_editing_tags,
+        voice::{
             loop_song::loop_song,
             play::play,
             play_from_attachment::play_from_attachment,
@@ -24,12 +31,12 @@ use crate::{
             stop::stop,
             swap::swap,
         },
-    }, global_data, markov,
+    },
+    global_data, markov,
 };
 use serenity::{
-    all::Context,
     all::{
-        Command, CommandInteraction, CommandOptionType, CommandType,
+        Command, CommandInteraction, CommandOptionType, CommandType, Context, CreateAttachment,
         CreateInteractionResponseMessage, EditInteractionResponse, InstallationContext,
         InteractionContext,
     },
@@ -103,6 +110,11 @@ pub enum UserCommand {
     meme_categories,
     #[strum(props(SubCommand = "upload"), serialize = "meme upload")]
     meme_upload,
+    #[strum(serialize = "gif")]
+    link_to_gif,
+    // message command
+    #[strum(serialize = "Video to gif")]
+    attachment_to_gif,
 }
 
 /// Check which slash command was triggered, call the appropriate function and return a response to the user
@@ -197,13 +209,91 @@ pub async fn command_responses(command: &CommandInteraction, ctx: &Context, pool
             UserCommand::meme_categories => {
                 meme_categories_command(ctx, command, pool).await.unwrap()
             }
+
             UserCommand::meme_upload => meme_upload_command(ctx, command, pool).await.unwrap(),
+            UserCommand::link_to_gif => {
+                if let Err(err) = link_to_gif(command, ctx).await {
+                    error!(?err);
+                    command
+                        .edit_response(
+                            &ctx.http,
+                            EditInteractionResponse::new().content("Couldn't convert video to gif"),
+                        )
+                        .await
+                        .unwrap();
+                }
+            }
+            UserCommand::attachment_to_gif => {
+                if let Err(err) = attachment_to_gif(command, ctx).await {
+                    error!(?err);
+                    command
+                        .edit_response(
+                            &ctx.http,
+                            EditInteractionResponse::new().content("Couldn't convert video to gif"),
+                        )
+                        .await
+                        .unwrap();
+                }
+            }
         },
         Err(why) => {
             error!("Cannot respond to slash command {why:?}");
             return;
         }
     }
+}
+
+async fn attachment_to_gif(
+    command: &CommandInteraction,
+    ctx: &Context,
+) -> Result<(), anyhow::Error> {
+    command.defer(&ctx.http).await?;
+    let message_id = command.data.target_id.unwrap();
+
+    let message = command
+        .data
+        .resolved
+        .messages
+        .get(&message_id.into())
+        .unwrap();
+
+    let (bytes, _) = download_file_from_message(message, 100).await?;
+    let bytes = convert_video_to_webp(bytes).await?;
+    let seconds_in_month = get_seconds_in_month();
+
+    command
+        .edit_response(
+            &ctx.http,
+            EditInteractionResponse::new().new_attachment(CreateAttachment::bytes(
+                bytes,
+                format!("{}.{}", seconds_in_month, "webp"),
+            )),
+        )
+        .instrument(info_span!("Sending message"))
+        .await?;
+
+    Ok(())
+}
+
+async fn link_to_gif(command: &CommandInteraction, ctx: &Context) -> Result<(), anyhow::Error> {
+    command.defer(&ctx.http).await?;
+    let link = command.data.options.get(0).unwrap().value.as_str().unwrap();
+    let (bytes, _) = download_file_from_link(100, link).await?;
+    let bytes = convert_video_to_webp(bytes).await?;
+    let seconds_in_month = get_seconds_in_month();
+
+    command
+        .edit_response(
+            &ctx.http,
+            EditInteractionResponse::new().new_attachment(CreateAttachment::bytes(
+                bytes,
+                format!("{}.{}", seconds_in_month, "webp"),
+            )),
+        )
+        .instrument(info_span!("Sending message"))
+        .await?;
+
+    Ok(())
 }
 
 /// Create the slash commands
@@ -219,6 +309,22 @@ pub async fn create_global_commands(ctx: &Context) {
         CreateCommand::new(UserCommand::help.to_string())
             .description("Information about my commands"),
         CreateCommand::new(UserCommand::version.to_string()).description("My current version"),
+        CreateCommand::new(UserCommand::link_to_gif.to_string())
+            .add_integration_type(InstallationContext::User)
+            .add_integration_type(InstallationContext::Guild)
+            .add_context(InteractionContext::Guild)
+            .add_context(InteractionContext::PrivateChannel)
+            .description("Convert a video into a gif")
+            .add_option(
+                CreateCommandOption::new(CommandOptionType::String, "url", "Link of the video")
+                    .required(true),
+            ),
+        CreateCommand::new(UserCommand::attachment_to_gif.to_string())
+            .add_integration_type(InstallationContext::User)
+            .add_integration_type(InstallationContext::Guild)
+            .add_context(InteractionContext::Guild)
+            .add_context(InteractionContext::PrivateChannel)
+            .kind(CommandType::Message),
     ];
     commands.append(&mut create_download_commands());
     commands.append(&mut create_markov_commands());

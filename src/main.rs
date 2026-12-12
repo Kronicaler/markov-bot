@@ -1,4 +1,5 @@
 #![warn(clippy::all, clippy::pedantic)]
+#![recursion_limit = "256"]
 
 //! A discord bot written in rust for fun
 

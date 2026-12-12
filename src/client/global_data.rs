@@ -11,7 +11,7 @@ use songbird::{
     Config, Songbird,
     driver::retry::{Retry, Strategy},
 };
-use std::sync::Arc;
+use std::{ sync::Arc};
 use tokio::sync::RwLock;
 
 pub const HELP_MESSAGE: &str = "All of my commands are slash commands.
@@ -33,6 +33,9 @@ pub const HELP_MESSAGE: &str = "All of my commands are slash commands.
 /loop: loop the current song
 /swap_songs: swap 2 songs positions in the queue
 /version: check the version of the bot";
+
+unsafe impl Send for InnerBotState{}
+unsafe impl Sync for InnerBotState{}
 
 pub type BotState = RwLock<InnerBotState>;
 pub struct InnerBotState {

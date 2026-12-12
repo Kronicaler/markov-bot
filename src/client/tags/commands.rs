@@ -7,9 +7,7 @@ use strum::EnumProperty;
 use crate::client::slash_commands::UserCommand;
 
 pub fn create_tag_commands() -> CreateCommand<'static> {
-    let command = CreateCommand::new("tag").add_context(InteractionContext::Guild);
-
-    command
+    CreateCommand::new("tag")
         .add_context(InteractionContext::Guild)
         .description("tagdesc")
         .add_option(create_tag_creation_option())
