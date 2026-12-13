@@ -401,7 +401,9 @@ pub async fn convert_video_to_webp(bytes: Vec<u8>) -> Result<Vec<u8>, anyhow::Er
             "-i",
             "-",
             "-vf",
-            "fps=30,scale=640:-1",
+            "fps=30,scale=640:-2",
+            "-quality",
+            "85",
             "-loop",
             "0",
             "-f",
@@ -422,7 +424,10 @@ pub async fn convert_video_to_webp(bytes: Vec<u8>) -> Result<Vec<u8>, anyhow::Er
     let output = timeout(Duration::from_secs(60), child.wait_with_output()).await??;
 
     if !output.status.success() {
-        bail!(format!("FFmpeg failed: {}", String::from_utf8_lossy(&output.stderr)));
+        bail!(format!(
+            "FFmpeg failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        ));
     }
 
     Ok(output.stdout)
