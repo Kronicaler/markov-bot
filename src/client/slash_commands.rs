@@ -13,7 +13,7 @@ use crate::{
     client::{
         download::{download_command, download_from_message_command},
         helper_funcs::{
-            convert_video_to_webp, download_file_from_link, download_file_from_message,
+            convert_video_to_avif, download_file_from_link, download_file_from_message,
             get_seconds_in_month,
         },
         memes::{
@@ -243,6 +243,7 @@ pub async fn command_responses(command: &CommandInteraction, ctx: &Context, pool
     }
 }
 
+#[tracing::instrument(err, skip(command, ctx))]
 async fn attachment_to_gif(
     command: &CommandInteraction,
     ctx: &Context,
@@ -258,7 +259,7 @@ async fn attachment_to_gif(
         .unwrap();
 
     let (bytes, _) = download_file_from_message(message, 100).await?;
-    let bytes = convert_video_to_webp(bytes).await?;
+    let bytes = convert_video_to_avif(bytes).await?;
     let seconds_in_month = get_seconds_in_month();
 
     command
@@ -279,7 +280,7 @@ async fn link_to_gif(command: &CommandInteraction, ctx: &Context) -> Result<(), 
     command.defer(&ctx.http).await?;
     let link = command.data.options.get(0).unwrap().value.as_str().unwrap();
     let (bytes, _) = download_file_from_link(100, link).await?;
-    let bytes = convert_video_to_webp(bytes).await?;
+    let bytes = convert_video_to_avif(bytes).await?;
     let seconds_in_month = get_seconds_in_month();
 
     command

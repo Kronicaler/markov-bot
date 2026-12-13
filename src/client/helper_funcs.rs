@@ -1,4 +1,5 @@
 use std::{
+    io::Read,
     path::Path,
     process::{Output, Stdio},
     time::Duration,
@@ -20,8 +21,9 @@ use serenity::{
     },
 };
 use thiserror::Error;
-use tokio::{io::AsyncWriteExt, time::timeout};
+use tokio::{fs, io::AsyncWriteExt, time::timeout};
 use tracing::{Instrument, error, info, info_span};
+use uuid::Uuid;
 
 #[tracing::instrument(skip(ctx))]
 pub async fn user_id_command(ctx: &Context, command: &CommandInteraction) {
@@ -268,7 +270,7 @@ pub async fn download_file_from_message(
     download_file_from_link(max_filesize_mb, query.as_str()).await
 }
 
-#[tracing::instrument]
+#[tracing::instrument(err)]
 pub async fn download_file_from_link(
     max_filesize_mb: usize,
     link: &str,
@@ -365,6 +367,7 @@ pub async fn download_file_from_link(
     Ok((bytes, extension))
 }
 
+#[tracing::instrument]
 pub async fn convert_mpegts_to_mp4(bytes: Vec<u8>) -> Output {
     let mut ffmpeg = tokio::process::Command::new("ffmpeg")
         .args([
@@ -395,20 +398,25 @@ pub async fn convert_mpegts_to_mp4(bytes: Vec<u8>) -> Output {
         .unwrap()
 }
 
-pub async fn convert_video_to_webp(bytes: Vec<u8>) -> Result<Vec<u8>, anyhow::Error> {
+#[tracing::instrument(err, skip(bytes))]
+pub async fn convert_video_to_avif(bytes: Vec<u8>) -> Result<Vec<u8>, anyhow::Error> {
+    let path = Uuid::new_v4().to_string();
+
     let mut child = tokio::process::Command::new("ffmpeg")
         .args([
             "-i",
             "-",
             "-vf",
-            "fps=30,scale=640:-2",
-            "-quality",
-            "85",
-            "-loop",
-            "0",
+            "fps=30,scale=720:-2",
             "-f",
-            "webp",
-            "-",
+            "avif",
+            "-preset",
+            "10",
+            "-crf",
+            "30",
+            "-c:v",
+            "libsvtav1",
+            &path,
         ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -418,7 +426,7 @@ pub async fn convert_video_to_webp(bytes: Vec<u8>) -> Result<Vec<u8>, anyhow::Er
 
     let mut stdin = child.stdin.take().unwrap();
 
-    stdin.write_all(&bytes).await?;
+    _ = stdin.write_all(&bytes).await;
     drop(stdin);
 
     let output = timeout(Duration::from_secs(60), child.wait_with_output()).await??;
@@ -430,5 +438,8 @@ pub async fn convert_video_to_webp(bytes: Vec<u8>) -> Result<Vec<u8>, anyhow::Er
         ));
     }
 
-    Ok(output.stdout)
+    let bytes = fs::read(&path).await?;
+    fs::remove_file(&path).await?;
+
+    Ok(bytes)
 }
